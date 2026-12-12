@@ -40,7 +40,7 @@ jobs:
           python3 -m compileall -q app
           python3 -m venv "$RUNNER_TEMP/gateway"
           source "$RUNNER_TEMP/gateway/bin/activate"
-          python -m pip install --only-binary=:all: pydantic==2.11.7
+          python -m pip install --only-binary=:all: pydantic==2.13.4
           python - <<'PY'
           from app.schemas.requests import TodayGuidanceRequest, WeeklyReportRequest
           from app.services.fallback_writer import build_today_fallback, build_weekly_fallback
