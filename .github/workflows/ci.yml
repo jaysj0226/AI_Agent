@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Project checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Android navigation destinations
+        working-directory: app/src/main/res
+        run: |
+          python3 - <<'PY'
+          from xml.etree import ElementTree as ET
+
+          android_id = "{http://schemas.android.com/apk/res/android}id"
+          menu = ET.parse("menu/bottom_navigation.xml")
+          graph = ET.parse("navigation/mobile_navigation.xml")
+          links = {item.attrib[android_id].split("/")[-1] for item in menu.iter("item")}
+          targets = {item.attrib[android_id].split("/")[-1] for item in graph.iter("fragment")}
+          assert links and links <= targets, f"Unreachable menu entries: {links - targets}"
+          PY
+      - name: Test daily and weekly fallback responses
+        working-directory: server/ai_gateway
+        run: |
+          python3 -m compileall -q app
+          python3 -m venv "$RUNNER_TEMP/gateway"
+          source "$RUNNER_TEMP/gateway/bin/activate"
+          python -m pip install --only-binary=:all: pydantic==2.13.4
+          python - <<'PY'
+          from app.schemas.requests import TodayGuidanceRequest, WeeklyReportRequest
+          from app.services.fallback_writer import build_today_fallback, build_weekly_fallback
+
+          today = TodayGuidanceRequest(
+              deterministic_score=50, score_band="fair",
+              metrics=dict(sleep_quality=5, energy=5, stress=5, focus=5),
+              week_context=dict(entry_count_last_7_days=1, weekly_average_score=50),
+          )
+          day = build_today_fallback(today)
+          assert day.source == "fallback" and day.summary and day.focus
+          week = build_weekly_fallback(WeeklyReportRequest(
+              average_score=50, average_stress=5, entry_count_last_7_days=1,
+          ))
+          assert week.source == "fallback" and week.headline and week.next_step
+          PY
